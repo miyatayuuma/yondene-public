@@ -81,7 +81,7 @@ test('new family interaction surfaces preserve chat-only formal record editing',
   assert.match(html,/data-view="recommendations"/);
   assert.match(html,/id="familySettings"/);
   assert.match(html,/id="sort" aria-label="並び順"/);
-  assert.match(html,/id="filter" aria-label="表示する本"/);
+  assert.match(html,/id="bookFilters" role="group" aria-label="表示する本"/);
   assert.doesNotMatch(html,/id="sortDirection"|id="timelineToggle"/);
   assert.doesNotMatch(app,/sortDirection|timelineToggle|sortDescending/);
   assert.match(app,/mountBookCommunity/);
@@ -153,10 +153,8 @@ test('single-step sorting options have distinct clear Japanese descriptions',()=
   ]){
     assert.ok(html.includes('<option value="'+key+'">'+label+'</option>'),key);
   }
-  assert.ok(html.includes('<option value="active-read">読んでる・読んだ</option>'));
   assert.doesNotMatch(html,/<option value="(?:reading|timeline|read)">/);
   assert.doesNotMatch(app,/periodMode|readPeriodGrouping/);
-  assert.match(app,/filter:view==='series'\?'all':\$\('filter'\)\.value/);
   assert.match(app,/sort:\$\('sort'\)\.value/);
 });
 test('one HTML release label and Hosting cache policy cover the app modules',()=>{
@@ -328,7 +326,7 @@ test('v14 mobile ergonomics protects taps, form zoom, long titles and dialog foc
   assert.match(v14,/input, select, textarea, #bookControls \.fieldLabel select \{ font-size:16px; \}/);
   assert.match(v14,/\.fieldLabel \.srOnly \{/);
   assert.match(v14,/@media \(max-width:440px\)/);
-  assert.match(css,/\.bookSelectRow\{grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);gap:7px\}/);
+  assert.match(css,/#bookFilters button\{min-height:44px/);
   assert.match(v14,/\.commentActions \.textAction/);
   assert.match(css,/\.activityBook\{[^}]*text-overflow:ellipsis;white-space:nowrap/s);
   assert.match(css,/\.activityPreview\{[^}]*-webkit-line-clamp:3/s);
@@ -346,11 +344,16 @@ test('v15: detail labels follow bookshelf identity while activity keeps a compac
   assert.match(owner,/readerName\+'の感想を記録する'/);
   assert.match(activity,/reflection:'感想'/);
 });
-test('v15: returning to shelf and first load choose read books, without stale search',()=>{
+test('shelf exposes every status and series has no hidden shelf search or sort',()=>{
   const app=applicationSource(),html=text('index.html');
-  assert.match(app,/const resetShelf=\(\)=>\{\$\('filter'\)\.value=ACTIVE_READ_FILTER;\$\('search'\)\.value=''\}/);
-  assert.match(app,/if\(b\.dataset\.view==='shelf'\)resetShelf\(\)/);
-  assert.match(html,/<option value="active-read">読んでる・読んだ<\/option>/);
+  const filters=[...html.matchAll(/data-book-filter="([^"]+)" aria-pressed="(true|false)">([^<]+)<\/button>/g)]
+    .map(([,filter,pressed,label])=>[filter,pressed==='true',label]);
+  assert.deepEqual(filters,[
+    ['active-read',true,'読んでる・読んだ'],['unread',false,'きになる'],
+    ['all',false,'すべての本'],['paused',false,'お休み中の本']
+  ]);
+  assert.match(app,/const opts=view==='series'\?\{filter:'all'\}:\{/);
+  assert.match(app,/role='';view='shelf';\s+resetShelf\(\);/);
 });
 test('v15: targeted comments are resolved independently and hidden ones never displayed',()=>{
   const app=applicationSource(),community=text('book-community.mjs'),activity=text('activity.mjs');
@@ -445,9 +448,8 @@ test('v17b respects user copy decisions and preserves deleted-member rejoin prot
 
 test('single unread shelf filter represents interested books; recommendations stay separate',()=>{
   const html=text('index.html');
-  const opts=[...html.matchAll(/<option\s+value="([^"]+)"/g)].map(m=>m[1]);
+  const opts=[...html.matchAll(/data-book-filter="([^"]+)"/g)].map(m=>m[1]);
   assert.equal(opts.filter(x=>x==='unread').length,1);
-  assert.match(html,/<option value="unread">きになる<\/option>/);
   assert.doesNotMatch(html,/読んでない/);
   assert.equal(STATUSES.unread,'きになる');
   assert.equal(opts.filter(x=>/^(?:interest|interested|wishlist|want-to-read)$/.test(x)).length,0);
@@ -460,16 +462,8 @@ test('single unread shelf filter represents interested books; recommendations st
   assert.match(app,/view==='recommendations'/);
 });
 
-test('v19: shelf offers four filters and actively groups reading first without timeline',()=>{
-  const html=text('index.html'),app=applicationSource();
-  const filter=html.slice(html.indexOf('<select id="filter"'),html.indexOf('</select>',html.indexOf('<select id="filter"')));
-  const options=[...filter.matchAll(/<option value="([^"]+)">([^<]+)<\/option>/g)].map(m=>({value:m[1],label:m[2]}));
-  assert.deepEqual(options,[
-    {value:'active-read',label:'読んでる・読んだ'},
-    {value:'all',label:'すべての本'},
-    {value:'paused',label:'お休み中の本'},
-    {value:'unread',label:'きになる'}
-  ]);
+test('v19: shelf actively groups reading first without timeline',()=>{
+  const app=applicationSource();
   assert.match(app,/if\(opts\.filter===ACTIVE_READ_FILTER&&opts\.sort!=='rating-high'\)/);
   assert.match(app,/root\.append\(shelfSection\('いま読んでる',reading,openBookInfo\)\)/);
   assert.match(app,/root\.append\(shelfSection\('読んだ本',completed,openBookInfo\)\)/);

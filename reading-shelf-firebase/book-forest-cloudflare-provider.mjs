@@ -43,13 +43,13 @@ export function createForestCloudflareGenerator({workerUrl,getIdToken,
  * Health is public and transmits no reader, household or Firebase credentials.
  */
 export async function verifyForestCloudflareRoster({workerUrl,expectedRevision,expectedProtocol=FOREST_DIALOGUE_PROTOCOL,
-  fetchImpl=globalThis.fetch}={}){
+  signal,fetchImpl=globalThis.fetch}={}){
   let endpoint;
   try{endpoint=new URL('/health',workerUrl)}catch{throw Error('Forest AI worker URL invalid')}
   if(endpoint.protocol!=='https:'||endpoint.username||endpoint.password||
     typeof expectedRevision!=='string'||!expectedRevision||
     typeof fetchImpl!=='function')throw Error('Forest AI worker configuration invalid');
-  const response=await fetchImpl(endpoint.href,{cache:'no-store'});
+  const response=await fetchImpl(endpoint.href,{cache:'no-store',...(signal?{signal}:{})});
   if(!response.ok)throw Error('Forest AI health unavailable ('+response.status+')');
   let health;
   try{health=await response.json()}catch{throw Error('Forest AI health invalid')}

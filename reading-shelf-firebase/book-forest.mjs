@@ -14,7 +14,8 @@ const defaultDialogue={
   start:({characterId}={})=>({text:characterId==='cat'?'（ねこはゆっくりしっぽをふった。）' : 'こんにちは。いっしょに、森の景色を楽しもう。',choices:[]}),
   end:()=>{}
 };
-export function mountBookForest({familyId,privateSprites=null,onClose=()=>{},dialogue=defaultDialogue,debug=null}={}){
+export function mountBookForest({familyId,privateSprites=null,onClose=()=>{},dialogue=defaultDialogue,
+  canOpenStoryBook=()=>false,onOpenStoryBook=async()=>false,debug=null}={}){
   const images=privateSprites?.images||{};
   let avatar=debug?.avatar||getForestAvatar(familyId),disposed=false,animationId=0,cleanupWorld=()=>{},resizeObserver=null;
   let joystickX=0,joystickY=0,stickPointer=null,lookPointer=null,chatOpen=false,chatSession=0,activeCharacter=null;
@@ -39,8 +40,15 @@ export function mountBookForest({familyId,privateSprites=null,onClose=()=>{},dia
   const waitingName=el('strong','bookForestTwinName'),waitingDots=el('p','bookForestTwinWaitingDots');
   for(let i=0;i<3;i++){const dot=el('span','');dot.setAttribute('aria-hidden','true');waitingDots.append(dot)}
   twinWaiting.append(waitingName,waitingDots);
-  const dismiss=el('button','bookForestDismiss','とじる');dismiss.type='button';chat.append(speaker,message,twinHistory,twinWaiting,replies,dismiss);
+  const dismiss=el('button','bookForestDismiss','とじる');
+  const storyBook=el('button','bookForestStoryBook','この本を見る');
+  const storyNotice=el('p','bookForestStoryNotice');
+  dismiss.type='button';storyBook.type='button';storyBook.hidden=true;storyNotice.hidden=true;
+  chat.append(speaker,message,twinHistory,twinWaiting,replies,storyNotice,storyBook,dismiss);
   const loading=el('div','bookForestLoading','森を準備しています…');
+  const appSurfaces=[document.querySelector?.('body > header'),document.querySelector?.('body > main')].filter(Boolean);
+  const activeSurfaces=appSurfaces.filter(surface=>!surface.inert);
+  for(const surface of activeSurfaces)surface.inert=true;
   layer.append(canvas,vignette,close,bottom,chat,loading);document.body.append(layer);document.body.classList.add('bookForestOpen');layer.focus({preventScroll:true});
   function stopInput(){keys.clear();joystickX=0;joystickY=0;stickPointer=null;lookPointer=null;nub.style.transform='translate(0,0)'}
   function cancelAutoDialogue(){clearTimeout(autoDialogueTimer);autoDialogueTimer=null;dialogueRender++;twinWaiting.hidden=true}
@@ -121,6 +129,7 @@ export function mountBookForest({familyId,privateSprites=null,onClose=()=>{},dia
     if(!chatOpen)return;
     const previous=activeCharacter;chatSession++;stopSpeech();cancelAutoDialogue();currentDialogue=null;
     chatOpen=false;activeCharacter=null;chat.hidden=true;
+    storyBook.hidden=true;storyBook.onclick=null;storyNotice.hidden=true;
     dismiss.hidden=false;dismiss.textContent='とじる';
     try{dialogue?.end?.({characterId:previous?.dialogueId||previous?.id,displayName:previous?.name})}catch(error){console.warn('Forest dialogue end failed',error)}
   }
@@ -128,6 +137,7 @@ export function mountBookForest({familyId,privateSprites=null,onClose=()=>{},dia
     if(disposed)return;disposed=true;endDialogue();stopSpeech();cancelAnimationFrame(animationId);stopInput();cleanupWorld();resizeObserver?.disconnect();
     document.removeEventListener('keydown',onKeyDown);document.removeEventListener('keyup',onKeyUp);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('blur',onBlur);
     document.body.classList.remove('bookForestOpen');layer.remove();
+    for(const surface of activeSurfaces)surface.inert=false;
   }
   close.onclick=()=>{dispose();onClose()};dismiss.onclick=endDialogue;
   const onKeyDown=event=>{
@@ -185,6 +195,20 @@ export function mountBookForest({familyId,privateSprites=null,onClose=()=>{},dia
     try{dialogue?.onDisplayed?.(result,identity)}catch(error){
       console.warn('Forest thought display log unavailable',error)
     }
+    const bookId=result?.conversationComplete===true?dialogue?.displayedStoryBookId?.():null;
+    storyBook.hidden=!bookId||!canOpenStoryBook(bookId);
+    storyBook.disabled=false;storyNotice.hidden=true;storyBook.onclick=null;
+    if(!storyBook.hidden)storyBook.onclick=async()=>{
+      if(storyBook.disabled)return;
+      storyBook.disabled=true;
+      const current=()=>!disposed&&chatOpen&&chatSession===session&&currentDialogue?.[0]===result;
+      const opened=await onOpenStoryBook(bookId,current);
+      if(!opened&&current()){
+        storyBook.hidden=true;
+        storyNotice.textContent='この本を開けませんでした。';
+        storyNotice.hidden=false;
+      }
+    };
     replies.replaceChildren();
     let choosing=false;
     for(const choice of Array.isArray(result?.choices)?result.choices:[]){

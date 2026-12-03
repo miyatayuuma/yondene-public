@@ -13,6 +13,24 @@ export function validateTwinTurns(turns){
   return lines;
 }
 
+export function withTwinIntroductions(turns,names){
+  return turns.map(turn=>{
+    const name=turn.speakerSlot===1?names.firstName:names.secondName;
+    const line=turn.text.replace(/[ 　]/gu,'');
+    const compactName=name.replace(/[ 　]/gu,'');
+    const named=line.split(/[、。！？!?]/u).some(sentence=>
+      ['だよ','です','といいます','ってよんで','って呼んで'].some(ending=>
+        ['', 'わたしは','私は','ぼくは','僕は','あたしは','おれは','俺は'].some(prefix=>
+          sentence===prefix+compactName+ending)));
+    if(named&&turn.text.length<=65)return turn;
+    const introduction=name+'だよ。';
+    const firstSentence=turn.text.match(/^[^。！？!?]+[。！？!?]/u)?.[0]||'';
+    const rest=(introduction+turn.text).length<=65?turn.text:
+      !named&&(introduction+firstSentence).length<=65?firstSentence:'';
+    return {...turn,text:introduction+rest};
+  });
+}
+
 export function twinDialogueFrame(line,names,{next,choices=[],closing=false}={}){
   const nameFor=slot=>slot===1?names.firstName:names.secondName;
   return {mode:'twins',speakerSlot:line.speakerSlot,speakerName:nameFor(line.speakerSlot),

@@ -28,7 +28,12 @@ const openInviteFromUrl=parseInviteHash(location.hash);
 
 const forest=createForestAccess({getUser:()=>user,getFamilyId:()=>fid,
   isOwner:(familyId,uid)=>Boolean(familyId&&uid&&role==='owner'&&fid===familyId&&user?.uid===uid),
-  getBooks:()=>books,familyDoc,familyCollection,notice,statusError,appBuild:APP_BUILD});
+  getBooks:()=>books,familyDoc,familyCollection,notice,statusError,appBuild:APP_BUILD,
+  canLaunch:()=>view==='shelf',onEnter:()=>$('bookInfoDialog').close(),
+  onOpenBook:book=>{
+    $('forestLaunch').focus({preventScroll:true});
+    openBookInfo(book);
+  }});
 
 const visibleMembers=()=>profiles.map(p=>({uid:p.uid,displayName:p.nickname}));
 const bookDetails=createBookDetails({$,statusError,members:visibleMembers,
@@ -95,6 +100,7 @@ function initUI(){
     await signOut(auth);
   };
   resetShelf();
+  $('forestLaunch').onclick=()=>void forest.launch($('forestLaunch'));
   document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{
     view=b.dataset.view;render();
   });
@@ -351,6 +357,7 @@ function render(){
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
   $('familySettings').classList.toggle('active',view==='family');
   $('bookControls').hidden=view!=='shelf';
+  $('forestLaunch').hidden=view!=='shelf'||role!=='owner';
   if(view==='family'){renderFamily();return}
   const content=$('content');
   delete content.dataset.screen;

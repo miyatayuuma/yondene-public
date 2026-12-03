@@ -5,6 +5,7 @@ import {runForestConversationScenario,scenarioStorage} from '../scripts/forest-c
 import {profileFixture} from './forest-profile-fixture.mjs';
 import {unsafeForestForaging} from './book-forest-output-safety.mjs';
 import {readCompletion} from '../cloudflare/forest-ai/src/index.mjs';
+import {withTwinIntroductions} from './book-forest-twins.mjs';
 
 const now=Date.parse('2026-11-17T07:00:00Z');
 const ids=['king','cat','kiki','jiji','zorori','ishishi','noshishi','hachibee','hakase','mochan','skipper'];
@@ -71,6 +72,15 @@ test('story grounding survives both replies; old memories can return after inter
   assert.ok(ambient.length>0);
   assert.ok(ambient.every(t=>!t.prompt.context.topic),
     'ambient slots deliberately do not run another independent story selector');
+});
+
+test('only a displayed story encounter exposes the exact source book, and closing clears it',async()=>{
+  const observed=[];
+  const run=await runForestConversationScenario({...defaults,
+    visits:[{characterId:'kiki'},{characterId:'kiki',display:false},{characterId:'kiki',choices:[0,0]}],
+    onStep:({visit,turn,live})=>observed.push([visit,turn,live.displayedStoryBookId()])});
+  assert.deepEqual(observed,[[0,0,null],[1,0,null],[2,0,book.id],[2,1,book.id],[2,2,book.id]]);
+  assert.ok(run.trace.every(({prompt})=>!JSON.stringify(prompt).includes(book.id)));
 });
 
 test('unseen encounters do not consume first-meet or memory history',async()=>{
@@ -201,6 +211,16 @@ test('a model-format success rejected by the real browser validator is not a pip
 });
 
 const twinNames=[{id:'sample-pair',schemaVersion:1,approval:'approved',firstName:'あお',secondName:'そら'}];
+test('initial name mentions are not introductions and repaired lines respect the text limit',()=>{
+  const opening=[{speakerSlot:1,text:'あおぞらが きれい！'+ 'とても広く見えるね。'.repeat(7)},
+    {speakerSlot:2,text:'ぼくはそらだよ。よろしく！'}];
+  const [first,second]=withTwinIntroductions(opening,twinNames[0]);
+  assert.equal(first.text,'あおだよ。あおぞらが きれい！');
+  assert.ok(first.text.length<=65);
+  assert.equal(second.text,opening[1].text);
+  const [mention]=withTwinIntroductions([{speakerSlot:1,text:'あの子はあおだよ。'}],twinNames[0]);
+  assert.equal(mention.text,'あおだよ。あの子はあおだよ。');
+});
 const twinDefaults={...defaults,getTwinNames:()=>twinNames,
   getCharacterProfiles:()=>[...profiles,profileFixture({id:'twins'})]};
 const twinRaw=(closing=false,repliesLeft=2)=>({response:JSON.stringify({
@@ -214,6 +234,9 @@ test('twins use the shared generator through opening, choices, closing and a per
   const first=await runForestConversationScenario({...twinDefaults,transport,
     visits:[{characterId:'twins',choices:[0,1]},{characterId:'skipper',choices:[0]}]});
   assert.deepEqual(first.frames.slice(0,5).map(f=>f.result?.speakerName),['あお','そら','あお','そら','そら']);
+  assert.equal(first.frames[0].result.text,'あおだよ。あっ、小川だ。');
+  assert.equal(first.frames[1].result.text,'そらだよ。水の音がするね。');
+  assert.equal(first.frames[2].result.text,'あっ、小川だ。');
   assert.equal(first.frames[0].result.choices.length,0);
   assert.equal(first.frames[1].result.choices.length,2);
   assert.equal(first.frames[4].result.conversationComplete,true);
@@ -228,7 +251,29 @@ test('twins use the shared generator through opening, choices, closing and a per
   assert.equal(second.trace[0].prompt.context.situation.firstEncounter,false);
   assert.equal(second.frames[0].result.speakerName,'あお');
   assert.equal(second.frames[1].result.speakerName,'そら');
+  assert.equal(second.frames[0].result.text,'あっ、小川だ。');
   assert.equal(second.progress.visits.twins,2);
+});
+
+test('a quoted relay is shown and delivered without a promise that the sender will deliver it',async()=>{
+  const message='池の向こうでおもしろい音を聞いたよ。';
+  const run=await runForestConversationScenario({...defaults,getCatalog:()=>[],
+    visits:[{characterId:'kiki'},{characterId:'kiki',choices:['relay']},{characterId:'jiji'}],
+    transport:async(input,args)=>{
+      if(args.prompt.context.handoffTo){
+        assert.doesNotMatch(args.prompt.constraints.join(' '),/選ばれた言葉|行動なら/);
+        assert.match(input.messages[0].content,/子どもが伝言を届ける/);
+        return {response:JSON.stringify({text:'「'+message+'」って伝えておくわね。',choices:[]})};
+      }
+      return raw(args);
+    }});
+  const received=run.trace.at(-1);
+  assert.equal(run.frames[2].result.text,message);
+  assert.equal(run.frames[2].result.conversationComplete,true);
+  assert.equal(received.prompt.context.sourceKind,'relay');
+  assert.equal(received.prompt.context.relayMessage,message);
+  assert.match(received.input.messages[0].content,/選択肢に目撃談を作ったりしない/);
+  assert.equal(run.trace.length,4);
 });
 
 test('twins reject dangerous lines across speakers and stop cleanly after reply failure',async()=>{

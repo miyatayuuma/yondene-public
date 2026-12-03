@@ -21,6 +21,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const SHOW=['loading','loginPanel','setupPanel','shelfPanel'];
 let auth,db,user=null,fid='',role='',household=null,books=[],series=[],members=[],profiles=[],invites=[],openInvites=[];
 let unsubs=[],view='shelf',generation=0,ratings=new Map();
+let shelfFilter=ACTIVE_READ_FILTER;
 let closeRecommendations=null,closeActivity=null,pendingUI=null;
 const inviteFromUrl=new URLSearchParams(location.search).get('family')||'';
 const openInviteFromUrl=parseInviteHash(location.hash);
@@ -93,22 +94,28 @@ function initUI(){
     await forest.clearPrivateData(identity);
     await signOut(auth);
   };
-  const resetShelf=()=>{$('filter').value=ACTIVE_READ_FILTER;$('search').value=''};
-  resetShelf(); // Browser form restoration must not override the default bookshelf.
+  resetShelf();
   document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{
-    if(b.dataset.view==='shelf')resetShelf();
     view=b.dataset.view;render();
   });
   $('familySettings').onclick=()=>{
-    const toShelf=view==='family';
-    if(toShelf){$('filter').value=ACTIVE_READ_FILTER;$('search').value=''}
-    view=toShelf?'shelf':'family';render()
+    view=view==='family'?'shelf':'family';render()
   };
+  $('bookFilters').querySelectorAll('[data-book-filter]').forEach(button=>button.onclick=()=>{
+    if(shelfFilter===button.dataset.bookFilter)return;
+    shelfFilter=button.dataset.bookFilter;
+    $('search').value='';
+    render();
+  });
   $('search').addEventListener('input',render);
-  $('filter').addEventListener('change',render);
   $('sort').addEventListener('change',render);
   document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$((b.dataset.close)).close());
   $('bookInfoDialog').addEventListener('close',bookDetails.close);
+}
+function resetShelf(){
+  shelfFilter=ACTIVE_READ_FILTER;
+  $('search').value='';
+  $('sort').selectedIndex=0;
 }
 function updateShelfHeading(){
   const name=household?.name||'本棚';
@@ -125,6 +132,7 @@ function closeListeners(){
   unsubs.forEach(unsubscribe=>unsubscribe());unsubs=[];
   fid='';books=[];series=[];members=[];profiles=[];invites=[];openInvites=[];
   ratings=new Map();household=null;role='';view='shelf';
+  resetShelf();
   delete $('content').dataset.screen;$('content').replaceChildren();
   updateShelfHeading();
 }
@@ -347,9 +355,12 @@ function render(){
   const content=$('content');
   delete content.dataset.screen;
   if(view==='recommendations'){renderRecommendations();return}
-  const opts={
+  $('bookFilters').querySelectorAll('[data-book-filter]').forEach(button=>{
+    button.setAttribute('aria-pressed',String(button.dataset.bookFilter===shelfFilter));
+  });
+  const opts=view==='series'?{filter:'all'}:{
     search:$('search').value,
-    filter:view==='series'?'all':$('filter').value,
+    filter:shelfFilter,
     sort:$('sort').value
   };
   renderBookshelf({root:content,view,opts,books,series,ratings,openBookInfo});

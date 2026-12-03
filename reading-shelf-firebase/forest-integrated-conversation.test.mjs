@@ -214,6 +214,9 @@ test('twins use the shared generator through opening, choices, closing and a per
   const first=await runForestConversationScenario({...twinDefaults,transport,
     visits:[{characterId:'twins',choices:[0,1]},{characterId:'skipper',choices:[0]}]});
   assert.deepEqual(first.frames.slice(0,5).map(f=>f.result?.speakerName),['あお','そら','あお','そら','そら']);
+  assert.equal(first.frames[0].result.text,'あおだよ。あっ、小川だ。');
+  assert.equal(first.frames[1].result.text,'そらだよ。水の音がするね。');
+  assert.equal(first.frames[2].result.text,'あっ、小川だ。');
   assert.equal(first.frames[0].result.choices.length,0);
   assert.equal(first.frames[1].result.choices.length,2);
   assert.equal(first.frames[4].result.conversationComplete,true);
@@ -228,7 +231,29 @@ test('twins use the shared generator through opening, choices, closing and a per
   assert.equal(second.trace[0].prompt.context.situation.firstEncounter,false);
   assert.equal(second.frames[0].result.speakerName,'あお');
   assert.equal(second.frames[1].result.speakerName,'そら');
+  assert.equal(second.frames[0].result.text,'あっ、小川だ。');
   assert.equal(second.progress.visits.twins,2);
+});
+
+test('a quoted relay is shown and delivered without a promise that the sender will deliver it',async()=>{
+  const message='池の向こうでおもしろい音を聞いたよ。';
+  const run=await runForestConversationScenario({...defaults,getCatalog:()=>[],
+    visits:[{characterId:'kiki'},{characterId:'kiki',choices:['relay']},{characterId:'jiji'}],
+    transport:async(input,args)=>{
+      if(args.prompt.context.handoffTo){
+        assert.doesNotMatch(args.prompt.constraints.join(' '),/選ばれた言葉|行動なら/);
+        assert.match(input.messages[0].content,/子どもが伝言を届ける/);
+        return {response:JSON.stringify({text:'「'+message+'」って伝えておくわね。',choices:[]})};
+      }
+      return raw(args);
+    }});
+  const received=run.trace.at(-1);
+  assert.equal(run.frames[2].result.text,message);
+  assert.equal(run.frames[2].result.conversationComplete,true);
+  assert.equal(received.prompt.context.sourceKind,'relay');
+  assert.equal(received.prompt.context.relayMessage,message);
+  assert.match(received.input.messages[0].content,/選択肢に目撃談を作ったりしない/);
+  assert.equal(run.trace.length,4);
 });
 
 test('twins reject dangerous lines across speakers and stop cleanly after reply failure',async()=>{

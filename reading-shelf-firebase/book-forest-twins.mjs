@@ -13,6 +13,13 @@ export function validateTwinTurns(turns){
   return lines;
 }
 
+export function withTwinIntroductions(turns,names){
+  return turns.map(turn=>{
+    const name=turn.speakerSlot===1?names.firstName:names.secondName;
+    return turn.text.includes(name)?turn:{...turn,text:name+'だよ。'+turn.text};
+  });
+}
+
 export function twinDialogueFrame(line,names,{next,choices=[],closing=false}={}){
   const nameFor=slot=>slot===1?names.firstName:names.secondName;
   return {mode:'twins',speakerSlot:line.speakerSlot,speakerName:nameFor(line.speakerSlot),

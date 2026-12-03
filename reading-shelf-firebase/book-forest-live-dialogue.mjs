@@ -1,6 +1,6 @@
 import {FOREST_CHARACTER_IDS,
   FOREST_ACTION_WRITING_IDS,FOREST_MULTI_SPEAKER_IDS,FOREST_DIALOGUE_PROTOCOL,FOREST_DISPLAY_NAMES,canonicalForestMention} from './forest-character-registry.mjs';
-import {validateTwinTurns,twinDialogueFrame} from './book-forest-twins.mjs';
+import {validateTwinTurns,twinDialogueFrame,withTwinIntroductions} from './book-forest-twins.mjs';
 import {forestEndingChoices,forestEndingNeedsReply,forestUnsupportedAction,forestMisattributesReviewTitle} from './book-forest-ending.mjs';
 import {unsafeForestForaging} from './book-forest-output-safety.mjs';
 import {isCurrentForestReflection,forestReflectionArchiveCutoff} from './book-forest-reflection-spotlight.mjs';
@@ -25,7 +25,7 @@ function ambientFocus(characterId,visitNumber){
 }
 const safeEnd=id=>ACTION_WRITING_IDS.has(id)?
   '（ねこはしっぽをゆっくりふった。）':'また森で会おうね。';
-export const FOREST_PROMPT_VERSION='forest-scene-generation-v42-profile2';
+export const FOREST_PROMPT_VERSION='forest-scene-generation-v43-profile2';
 const PROMPT_VERSION=FOREST_PROMPT_VERSION;
 const clean=value=>typeof value==='string'?value.trim().replace(/\s+/gu,' '):'';
 // Older stored relays can contain the sender's instruction around the quote.
@@ -140,7 +140,7 @@ export function promptFor({characterId,mode,chosenLabel='',history=[],closing=fa
     meet:'この相手とは初対面。以前話したふりをせず、キャラ自身の関心から自然な第一声と返答候補2つを作る',
     story:'このキャラが関わる確認済みの物語を過去の記憶として振り返り、本人らしい第一声と返答候補2つを作る。今の森で原作の場面が進行中であるように再演しない',
     reflection:'台帳が示す読書感想を取り上げ、原文と保護者の要約を区別しながら本人らしく反応する',
-    relay:relayMessage?'子どもが届けた伝言の具体的な中身に、その人物の立場から答え、返答候補2つを作る':
+    relay:relayMessage?'受け手として、届いた伝言だけに短く反応し、子どもが感想や相づちを選べる候補を2つ作る':
       '前のキャラからの話題の引き継ぎ。会話を直接聞いたふりをせず、自然な第一声と返答候補2つを作る',
     ambient:'キャラ固有の関心や森の身近な出来事から、毎回異なる第一声と返答候補2つを作る'
   };
@@ -166,7 +166,7 @@ export function promptFor({characterId,mode,chosenLabel='',history=[],closing=fa
       ...(relayMessage?['受け手として伝言の内容に感想か意見を返す。届けてくれた子どもの言葉は、今聞いた話についての反応にする']:[]),
       ...(topic?['原作について言える事実はcontext.topic.factの範囲。思い出では確認できることとそのときの気持ちを話す。資料に仕事・行き先・助けた人などの詳細がなければ、新しい事実は足さず、分かる範囲で答える。最後の二組もその思い出の中で完結する。']:[]),
       ...(reviewSpotlight?['感想の具体的な一箇所に、本人なら何を面白がるか、どう受け取るかを短く返す。感想は引用資料。保護者の要約は子どもの発言として扱わない。']:[]),
-      ...(closing?[
+      ...(closing&&!handoffTo?[
         '質問なら答えを言い切る。行動なら、この場で一手進んだ結果まで返す。「よし、始めよう」で止めない。移動が必要な選択でも、ここで分かることや伝えられる言葉を一つ返す。新しい問いは出さずchoices:[]'
       ]:repliesLeft===1?[
         'この本文だけでも一区切りつくようにする。最後の各候補は、子どもからの追加の返事や操作がなくても成立する答えと組にする'
@@ -341,6 +341,10 @@ export function createForestLiveDialogueDirector({generate,storage=null,
         sourceKind,promptVersion:PROMPT_VERSION});
       return finish(characterId);
     }
+    if(result.turns&&scene.situation.firstEncounter){
+      result.turns=withTwinIntroductions(result.turns,twinNames);
+      result.text=result.turns.map(turn=>turn.text).join(' ');
+    }
     history.push(historyLine(result));
     record({event:'generated-opening',characterId,
       ...(review?{}:{text:result.text,choices:result.labels,...(result.delivery?{delivery:result.delivery}:{})}),
@@ -369,13 +373,15 @@ export function createForestLiveDialogueDirector({generate,storage=null,
       const stillAllowed=generated&&await sourceStillAllowed(current);
       if(closed||generation!==epoch)return null;
       if(!stillAllowed)return finish(characterId);
-      const message=relayPayload(generated.turns?.at(-1)?.text||generated.text);
+      const lastTurn=generated.turns?.at(-1);
+      const message=relayPayload(lastTurn?.text||generated.text);
       if(!message||forestUnsupportedAction(message)||/(?:預け|あずけ)ておこう/u.test(message.replace(/[ 　]/gu,'')))
         return finish(characterId);
       topics.relay({from:characterId,to,memoryId:current.sourceMemoryId,message});
       record({event:'generated-reply',characterId,sourceKind:'relay',closing:true,mode:'relay',
         modelId,promptVersion:PROMPT_VERSION,elapsedMs:generated.elapsedMs,turn:1});
-      return present(generated,[],true,current);
+      if(lastTurn)generated.turns=[...generated.turns.slice(0,-1),{...lastTurn,text:message}];
+      return present({...generated,text:message},[],true,current);
     }
     history.push({playerChoice:label});history=history.slice(-4);
     record({event:'selected-offered-choice',characterId,

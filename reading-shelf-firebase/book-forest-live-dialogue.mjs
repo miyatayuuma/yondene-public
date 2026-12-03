@@ -25,7 +25,7 @@ function ambientFocus(characterId,visitNumber){
 }
 const safeEnd=id=>ACTION_WRITING_IDS.has(id)?
   '（ねこはしっぽをゆっくりふった。）':'また森で会おうね。';
-export const FOREST_PROMPT_VERSION='forest-scene-generation-v43-profile2';
+export const FOREST_PROMPT_VERSION='forest-scene-generation-v44-profile2';
 const PROMPT_VERSION=FOREST_PROMPT_VERSION;
 const clean=value=>typeof value==='string'?value.trim().replace(/\s+/gu,' '):'';
 // Older stored relays can contain the sender's instruction around the quote.

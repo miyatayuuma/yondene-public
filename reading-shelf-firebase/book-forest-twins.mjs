@@ -16,7 +16,18 @@ export function validateTwinTurns(turns){
 export function withTwinIntroductions(turns,names){
   return turns.map(turn=>{
     const name=turn.speakerSlot===1?names.firstName:names.secondName;
-    return turn.text.includes(name)?turn:{...turn,text:name+'だよ。'+turn.text};
+    const line=turn.text.replace(/[ 　]/gu,'');
+    const compactName=name.replace(/[ 　]/gu,'');
+    const named=line.split(/[、。！？!?]/u).some(sentence=>
+      ['だよ','です','といいます','ってよんで','って呼んで'].some(ending=>
+        ['', 'わたしは','私は','ぼくは','僕は','あたしは','おれは','俺は'].some(prefix=>
+          sentence===prefix+compactName+ending)));
+    if(named&&turn.text.length<=65)return turn;
+    const introduction=name+'だよ。';
+    const firstSentence=turn.text.match(/^[^。！？!?]+[。！？!?]/u)?.[0]||'';
+    const rest=(introduction+turn.text).length<=65?turn.text:
+      !named&&(introduction+firstSentence).length<=65?firstSentence:'';
+    return {...turn,text:introduction+rest};
   });
 }
 

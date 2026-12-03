@@ -17,6 +17,20 @@ const safeText=v=>/^\s*[=+@-]/u.test(String(v))?"'"+String(v):String(v);
 const norm=x=>String(x??'').trim();
 const idPattern=/^[A-Za-z0-9_-]{6,80}$/u;
 
+function fictionalReadingCase(kind,characterId,createdAt){
+  const book={id:'fixture-lantern-book',title:'青いランタンの帰り道',status:'read'};
+  const episode={schemaVersion:1,id:'fixture-lantern-episode',bookId:book.id,
+    text:'帰り道で青いランタンを見つけ、その明かりを目印に橋へ帰った。',
+    characters:characterId,tags:'ランタン',evidenceStatus:'approved',confidence:'high',
+    spoilerLevel:1,sourceUrl:'https://example.org/fictional-lantern-book'};
+  const reflections=kind==='fictional-parent-summary'?
+    [{id:'fixture-lantern-reflection',bookId:book.id,quote:'橋への帰り道をランタンが照らしたところが印象に残ったようです。',
+      attribution:'parent-summary',createdAt}]:[];
+  return {snapshot:{books:[book],reflections},catalog:reflections.length?[]:[episode],
+    expected:reflections.length?'review-reaction':'story',
+    storage:{'scenario:base':JSON.stringify({version:1,visits:{[characterId]:1}})}};
+}
+
 function readMirror(spreadsheet,props){
   // The ID is private configuration (the bound Sheet's B22 or Script Properties).
   // Never compile it into the public GAS bundle.
@@ -138,8 +152,11 @@ export async function processQueue({maxCases=3}={}){
           snapshot={...snapshot,reflections:[{id:'fixture-'+id,bookId,
             quote:utterance,attribution:'verbatim',createdAt:Date.now()}],archiveReflections:[]};
         }
+        const fictional=mode==='integrated-synthetic'&&['fictional-story','fictional-parent-summary'].includes(norm(caseId))?
+          fictionalReadingCase(norm(caseId),npc,Date.now()):null;
         const conversation=await probeConversation(originalPeople,originalSources,npc,{
-          snapshot,catalog,storage:prior,choices:selectedChoices,
+          snapshot:fictional?.snapshot||snapshot,catalog:fictional?.catalog||catalog,
+          storage:fictional?.storage||prior,choices:selectedChoices,
           ...(npc==='twins'?{
             twinNames:profileTwinNames(originalPeople)||parseTwinNameRows(
               ss.getSheetByName('ふたご名前')?.getDataRange().getDisplayValues()||[])
@@ -163,8 +180,12 @@ export async function processQueue({maxCases=3}={}){
         const valid=conversation.trace.length>0&&conversation.trace.every(t=>t.validation==='accepted')&&
           conversation.frames.at(-1)?.result?.conversationComplete===true&&
           !conversation.selectionErrors.some(error=>error.selection==='relay')&&
-          (!fixtureReflection||conversation.summary.turns[0]?.sourceKind==='review-reaction');
-        const compact={...conversation,storage:compactProbeStorage(conversation.storage),
+          (!fixtureReflection||conversation.summary.turns[0]?.sourceKind==='review-reaction')&&
+          (!fictional||conversation.summary.turns[0]?.sourceKind===fictional.expected);
+        const timings=JSON.parse(conversation.storage['scenario:live:log']||'[]')
+          .filter(item=>Number.isFinite(item.elapsedMs))
+          .map(({event,elapsedMs})=>({event,elapsedMs}));
+        const compact={...conversation,timings,storage:compactProbeStorage(conversation.storage),
           trace:conversation.trace.map(({prompt,...rest})=>rest)};
         const saved=JSON.stringify({conversation:compact});
         if(saved.length>48000)throw Error('TRACE_TOO_LARGE');
@@ -182,6 +203,7 @@ export async function processQueue({maxCases=3}={}){
         existing.add(id);
         mark(valid?'APPLIED':'ERROR',valid?'':conversation.trace.find(t=>t.failure)?.failure||
           'CONVERSATION_INCOMPLETE');
+        if(conversation.trace.some(t=>t.failure==='model-http-429'))break;
       }catch(error){
         const code=String(error?.message||'');
         mark('ERROR',/^(?:MIRROR_[A-Z_]+|BOOK_NOT_READ|PREVIOUS_[A-Z_]+|TRACE_TOO_LARGE)$/u.test(code)?

@@ -6,7 +6,7 @@ import {validateForestWrittenTurn} from '../../../reading-shelf-firebase/book-fo
 import {validateTwinTurns} from '../../../reading-shelf-firebase/book-forest-twins.mjs';
 // よんでね 本の森: a small, owner-only proxy for the free Workers AI allowance.
 // No bookshelf data, Firebase private credentials, or Cloudflare API keys here.
-export const FOREST_WORKER_VERSION='forest-dialogue-v43-profile2';
+export const FOREST_WORKER_VERSION='forest-dialogue-v44-profile2';
 const VERSION=FOREST_WORKER_VERSION;
 const JWKS_URL='https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const ORIGINS=new Set(['https://kodomo-reading-shelf-87f11.web.app',

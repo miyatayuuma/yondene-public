@@ -5,6 +5,7 @@ import {runForestConversationScenario,scenarioStorage} from '../scripts/forest-c
 import {profileFixture} from './forest-profile-fixture.mjs';
 import {unsafeForestForaging} from './book-forest-output-safety.mjs';
 import {readCompletion} from '../cloudflare/forest-ai/src/index.mjs';
+import {withTwinIntroductions} from './book-forest-twins.mjs';
 
 const now=Date.parse('2026-11-17T07:00:00Z');
 const ids=['king','cat','kiki','jiji','zorori','ishishi','noshishi','hachibee','hakase','mochan','skipper'];
@@ -201,6 +202,16 @@ test('a model-format success rejected by the real browser validator is not a pip
 });
 
 const twinNames=[{id:'sample-pair',schemaVersion:1,approval:'approved',firstName:'あお',secondName:'そら'}];
+test('initial name mentions are not introductions and repaired lines respect the text limit',()=>{
+  const opening=[{speakerSlot:1,text:'あおぞらが きれい！'+ 'とても広く見えるね。'.repeat(7)},
+    {speakerSlot:2,text:'ぼくはそらだよ。よろしく！'}];
+  const [first,second]=withTwinIntroductions(opening,twinNames[0]);
+  assert.equal(first.text,'あおだよ。あおぞらが きれい！');
+  assert.ok(first.text.length<=65);
+  assert.equal(second.text,opening[1].text);
+  const [mention]=withTwinIntroductions([{speakerSlot:1,text:'あの子はあおだよ。'}],twinNames[0]);
+  assert.equal(mention.text,'あおだよ。あの子はあおだよ。');
+});
 const twinDefaults={...defaults,getTwinNames:()=>twinNames,
   getCharacterProfiles:()=>[...profiles,profileFixture({id:'twins'})]};
 const twinRaw=(closing=false,repliesLeft=2)=>({response:JSON.stringify({

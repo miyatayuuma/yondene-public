@@ -52,6 +52,13 @@ export function forestEndingNeedsReply(text){
     .some(sentence=>openInvitation.test(sentence));
 }
 
+export function forestRelayReaction(text){
+  if(typeof text!=='string')return '';
+  return (text.match(/[^。！？!?]+[。！？!?]*/gu)||[])
+    .filter(sentence=>!forestEndingNeedsReply(sentence))
+    .join('').trim();
+}
+
 export function forestEndingChoices(choices,{context={},silent=false,multi=false,line='',validLine=()=>true}={}){
   if(!Array.isArray(choices))return [];
   const offered=[];

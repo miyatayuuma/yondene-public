@@ -265,6 +265,11 @@ test('a quoted relay is shown and delivered without a promise that the sender wi
         assert.match(input.messages[0].content,/子どもが伝言を届ける/);
         return {response:JSON.stringify({text:'「'+message+'」って伝えておくわね。',choices:[]})};
       }
+      if(args.prompt.context.relayMessage){
+        assert.equal(args.prompt.closing,true);
+        return {response:JSON.stringify({text:'気になる音だね。どんな音だったか、わかる？',
+          choices:['鈴の音だったよ','丸いかたちだったよ']})};
+      }
       return raw(args);
     }});
   const received=run.trace.at(-1);
@@ -272,7 +277,9 @@ test('a quoted relay is shown and delivered without a promise that the sender wi
   assert.equal(run.frames[2].result.conversationComplete,true);
   assert.equal(received.prompt.context.sourceKind,'relay');
   assert.equal(received.prompt.context.relayMessage,message);
-  assert.match(received.input.messages[0].content,/選択肢に目撃談を作ったりしない/);
+  assert.match(received.input.messages[0].content,/子どもに質問せず/);
+  assert.deepEqual(run.frames.at(-1).result,
+    {text:'気になる音だね。',choices:[],conversationComplete:true});
   assert.equal(run.trace.length,4);
 });
 

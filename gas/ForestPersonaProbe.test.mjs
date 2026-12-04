@@ -66,7 +66,15 @@ test('bundled integrated queue records two transport calls and state in the exis
   const replay=JSON.parse(results[2][15]).conversation;
   assert.equal(replay.progress.visits.cat,2);
   assert.equal(replay.frames.at(-1).result.text,'かねは おしろの 上に あるよ。');
-
+  rows[2][4]='APPLIED';
+  rows.push(...['fictional-story','fictional-parent-summary'].map(kind=>
+    ['test-'+kind,'cat','統合試験','','PENDING','','','','integrated-synthetic','','','[0,0]',kind]));
+  await vm.runInContext('yondeneGemmaTestRunPendingNow()',ctx);
+  assert.deepEqual(requests.slice(4).map(prompt=>prompt.context.sourceKind),
+    ['story','story','review-reaction','review-reaction']);
+  assert.equal(requests[4].context.topic.bookTitle,'青いランタンの帰り道');
+  assert.equal(requests[6].context.readerReflection.attribution,'parent-summary');
+  assert.ok(results.slice(3).every(row=>row[17]==='PASS'));
 });
 test('compressed replay keeps the same last visible lines when recent review logs have no reader text',()=>{
   const entries=['前の一言','次の一言','その次の一言'].map(text=>({event:'generated-reply',sourceKind:'ambient',characterId:'cat',text,at:1}));

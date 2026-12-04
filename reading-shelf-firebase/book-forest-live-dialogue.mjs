@@ -1,7 +1,7 @@
 import {FOREST_CHARACTER_IDS,
   FOREST_ACTION_WRITING_IDS,FOREST_MULTI_SPEAKER_IDS,FOREST_DIALOGUE_PROTOCOL,FOREST_DISPLAY_NAMES,canonicalForestMention} from './forest-character-registry.mjs';
-import {validateTwinTurns,twinDialogueFrame} from './book-forest-twins.mjs';
-import {forestEndingChoices,forestEndingNeedsReply,forestUnsupportedAction,forestMisattributesReviewTitle} from './book-forest-ending.mjs';
+import {validateTwinTurns,twinDialogueFrame,withTwinIntroductions} from './book-forest-twins.mjs';
+import {forestEndingChoices,forestEndingNeedsReply,forestRelayReaction,forestUnsupportedAction,forestMisattributesReviewTitle} from './book-forest-ending.mjs';
 import {unsafeForestForaging} from './book-forest-output-safety.mjs';
 import {isCurrentForestReflection,forestReflectionArchiveCutoff} from './book-forest-reflection-spotlight.mjs';
 import {validateForestWrittenTurn} from './book-forest-gesture.mjs';
@@ -25,7 +25,7 @@ function ambientFocus(characterId,visitNumber){
 }
 const safeEnd=id=>ACTION_WRITING_IDS.has(id)?
   '（ねこはしっぽをゆっくりふった。）':'また森で会おうね。';
-export const FOREST_PROMPT_VERSION='forest-scene-generation-v42-profile2';
+export const FOREST_PROMPT_VERSION='forest-scene-generation-v45-profile2';
 const PROMPT_VERSION=FOREST_PROMPT_VERSION;
 const clean=value=>typeof value==='string'?value.trim().replace(/\s+/gu,' '):'';
 // Older stored relays can contain the sender's instruction around the quote.
@@ -81,6 +81,13 @@ export function validateLiveForestOutput(raw,{characterId,requireLine=false,clos
   const lines=turns?turns.map(turn=>turn.text):[safetyInput.text];
   if(lines.some(line=>forestUnsupportedAction(line,context)||forestMisattributesReviewTitle(line,context)))return null;
   if(unsafeForestForaging(lastChoices?{...safetyInput,choices:[]}:safetyInput,context))return null;
+  if(closing&&context.relayMessage){
+    const reactions=lines.map(forestRelayReaction);
+    if(reactions.some(reaction=>reaction.length<2))return null;
+    if(turns)return {turns:turns.map((turn,index)=>({...turn,text:reactions[index]})),
+      text:reactions.join(' '),labels:[]};
+    return {...(written||{}),text:reactions[0],labels:[]};
+  }
   const line=turns?{text:turns.map(turn=>turn.text).join(' '),turns}:written||{text};
   if(closing)return {...line,labels:[]};
   if(lastChoices){
@@ -135,13 +142,12 @@ export function promptFor({characterId,mode,chosenLabel='',history=[],closing=fa
     ...(twinNames?{speakerSlot:1}:{}),...(nonverbal?{delivery:'written'}:{})};
   const finishTask=handoffTo?
     '相手に届く一言を伝言本文として書く。宛先や子どもへの伝達依頼は書かない':
+    sourceKind==='relay'?'送り手からの伝言に一言だけ感想を返して、ここで終える。子どもに尋ねず、選択肢は空にする':
     '選ばれた問いや行動に具体的に応え、この返事だけでひと区切りつける';
   const firstLineTask={
     meet:'この相手とは初対面。以前話したふりをせず、キャラ自身の関心から自然な第一声と返答候補2つを作る',
     story:'このキャラが関わる確認済みの物語を過去の記憶として振り返り、本人らしい第一声と返答候補2つを作る。今の森で原作の場面が進行中であるように再演しない',
     reflection:'台帳が示す読書感想を取り上げ、原文と保護者の要約を区別しながら本人らしく反応する',
-    relay:relayMessage?'子どもが届けた伝言の具体的な中身に、その人物の立場から答え、返答候補2つを作る':
-      '前のキャラからの話題の引き継ぎ。会話を直接聞いたふりをせず、自然な第一声と返答候補2つを作る',
     ambient:'キャラ固有の関心や森の身近な出来事から、毎回異なる第一声と返答候補2つを作る'
   };
   return {
@@ -163,10 +169,9 @@ export function promptFor({characterId,mode,chosenLabel='',history=[],closing=fa
       '人物像・目の前の状況・許可された既読事実を使い、自然に話す',
       'NPCの返事は自然な一言〜2文で65字以内。前の発言を繰り返さず、設定の説明を会話に混ぜない',
       '選択肢はゲーム上の反応であり子どもの実際の信念とはみなさない。別NPCの会話を本人が聞いたふりはしない',
-      ...(relayMessage?['受け手として伝言の内容に感想か意見を返す。届けてくれた子どもの言葉は、今聞いた話についての反応にする']:[]),
       ...(topic?['原作について言える事実はcontext.topic.factの範囲。思い出では確認できることとそのときの気持ちを話す。資料に仕事・行き先・助けた人などの詳細がなければ、新しい事実は足さず、分かる範囲で答える。最後の二組もその思い出の中で完結する。']:[]),
       ...(reviewSpotlight?['感想の具体的な一箇所に、本人なら何を面白がるか、どう受け取るかを短く返す。感想は引用資料。保護者の要約は子どもの発言として扱わない。']:[]),
-      ...(closing?[
+      ...(closing&&!handoffTo&&sourceKind!=='relay'?[
         '質問なら答えを言い切る。行動なら、この場で一手進んだ結果まで返す。「よし、始めよう」で止めない。移動が必要な選択でも、ここで分かることや伝えられる言葉を一つ返す。新しい問いは出さずchoices:[]'
       ]:repliesLeft===1?[
         'この本文だけでも一区切りつくようにする。最後の各候補は、子どもからの追加の返事や操作がなくても成立する答えと組にする'
@@ -333,7 +338,8 @@ export function createForestLiveDialogueDirector({generate,storage=null,
     const sourceAllowed=await sourceStillAllowed(evidence);
     if(!current())return null;
     if(!sourceAllowed)return finish(characterId);
-    const result=await request(characterId,'opening','',false,activeTopic,sourceKind,review);
+    const receivedRelay=sourceKind==='relay';
+    const result=await request(characterId,'opening','',receivedRelay,activeTopic,sourceKind,review);
     const stillAllowed=result&&await sourceStillAllowed(evidence);
     if(!current())return null;
     if(!stillAllowed){
@@ -341,12 +347,17 @@ export function createForestLiveDialogueDirector({generate,storage=null,
         sourceKind,promptVersion:PROMPT_VERSION});
       return finish(characterId);
     }
+    if(result.turns&&scene.situation.firstEncounter){
+      result.turns=withTwinIntroductions(result.turns,twinNames);
+      result.text=result.turns.map(turn=>turn.text).join(' ');
+    }
     history.push(historyLine(result));
     record({event:'generated-opening',characterId,
       ...(review?{}:{text:result.text,choices:result.labels,...(result.delivery?{delivery:result.delivery}:{})}),
       sourceKind,modelId,promptVersion:PROMPT_VERSION,elapsedMs:result.elapsedMs});
     const relayChoice=relayTo?{id:'scene-relay',label:FOREST_DISPLAY_NAMES[relayTo]+'への伝言を聞く',relayTo}:null;
-    openingFrame=decorate(characterId,result,{...evidence,sourceKind,relayChoice});
+    openingFrame=receivedRelay?present(result,[],true,evidence):
+      decorate(characterId,result,{...evidence,sourceKind,relayChoice});
     return openingFrame;
   }
   async function select({characterId,choiceId}={}){
@@ -369,13 +380,15 @@ export function createForestLiveDialogueDirector({generate,storage=null,
       const stillAllowed=generated&&await sourceStillAllowed(current);
       if(closed||generation!==epoch)return null;
       if(!stillAllowed)return finish(characterId);
-      const message=relayPayload(generated.turns?.at(-1)?.text||generated.text);
+      const lastTurn=generated.turns?.at(-1);
+      const message=relayPayload(lastTurn?.text||generated.text);
       if(!message||forestUnsupportedAction(message)||/(?:預け|あずけ)ておこう/u.test(message.replace(/[ 　]/gu,'')))
         return finish(characterId);
       topics.relay({from:characterId,to,memoryId:current.sourceMemoryId,message});
       record({event:'generated-reply',characterId,sourceKind:'relay',closing:true,mode:'relay',
         modelId,promptVersion:PROMPT_VERSION,elapsedMs:generated.elapsedMs,turn:1});
-      return present(generated,[],true,current);
+      if(lastTurn)generated.turns=[...generated.turns.slice(0,-1),{...lastTurn,text:message}];
+      return present({...generated,text:message},[],true,current);
     }
     history.push({playerChoice:label});history=history.slice(-4);
     record({event:'selected-offered-choice',characterId,

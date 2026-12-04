@@ -1,12 +1,12 @@
 import {FOREST_MODEL as MODEL} from '../../../reading-shelf-firebase/forest-ai-config.mjs';
-import {forestEndingChoices,forestEndingNeedsReply,forestUnsupportedAction,forestMisattributesReviewTitle} from '../../../reading-shelf-firebase/book-forest-ending.mjs';
+import {forestEndingChoices,forestEndingNeedsReply,forestRelayReaction,forestUnsupportedAction,forestMisattributesReviewTitle} from '../../../reading-shelf-firebase/book-forest-ending.mjs';
 import {unsafeForestForaging} from '../../../reading-shelf-firebase/book-forest-output-safety.mjs';
 import {FOREST_AI_GENERATION_IDS,FOREST_ACTION_WRITING_IDS,FOREST_MULTI_SPEAKER_IDS,FOREST_ROSTER_REVISION,FOREST_DIALOGUE_PROTOCOL,canonicalForestMention} from '../../../reading-shelf-firebase/forest-character-registry.mjs';
 import {validateForestWrittenTurn} from '../../../reading-shelf-firebase/book-forest-gesture.mjs';
 import {validateTwinTurns} from '../../../reading-shelf-firebase/book-forest-twins.mjs';
 // よんでね 本の森: a small, owner-only proxy for the free Workers AI allowance.
 // No bookshelf data, Firebase private credentials, or Cloudflare API keys here.
-export const FOREST_WORKER_VERSION='forest-dialogue-v42-profile2';
+export const FOREST_WORKER_VERSION='forest-dialogue-v45-profile2';
 const VERSION=FOREST_WORKER_VERSION;
 const JWKS_URL='https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const ORIGINS=new Set(['https://kodomo-reading-shelf-87f11.web.app',
@@ -122,6 +122,12 @@ export function readCompletion(result,{closing=false,mode='reply',characterId=''
     throw Error('Invalid model dialogue context');
   if(unsafeForestForaging(lastChoices?{...safetyInput,choices:[]}:safetyInput,context))
     throw Error('Invalid model unsafe-foraging');
+  if(closing&&context.relayMessage){
+    const reactions=lines.map(forestRelayReaction);
+    if(reactions.some(reaction=>reaction.length<2))throw Error('Invalid model relay reaction');
+    return turns?{turns:turns.map((turn,index)=>({...turn,text:reactions[index]})),choices:[]}:
+      {text:reactions[0],choices:[],...(written?{delivery:written.delivery}:{})};
+  }
   if(turns&&closing)return {turns,choices:[]};
   const text=written?.text??canonicalForestMention(parsed?.text,context.speakers);
   if(closing){
@@ -172,18 +178,17 @@ export function forestGenerationInput(prompt){
         '保護者による要約を子どもの直接の発言として扱わず、感想の追記を要求しない。'+
         '別のNPCの会話内容を聞いたふりをせず、選択肢を子どもの信念とみなさない。'+
         (prompt.context.relayMessage?
-          '登場人物relayFromが送り手、あなたは受け手。子どもがいま届けたrelayMessageの内容に反応する。例：送り手が風の音を面白がったなら、受け手もその音に感想を返す。送り手への連絡や返伝は約束しない。':
+          'relayFromが送り手、あなたは受け手。relayMessageを聞いた感想を一言で伝えて会話を終える。子どもに質問せず、伝言にない事実を足さず、返伝は約束しない。choicesは空配列。':
           'アプリが用意する伝言ボタン以外で伝言を頼まない。')+
         (prompt.context.handoffTo?
-          '今の選択で子どもが伝言を預かる。textには、相手に届いてほしい一文をかぎ括弧で囲んで書く。例「風の音が城の門みたいだったぞ。」。子どもに対する返事や宛先は書かない。':'')+
+          '子どもが伝言を届ける。textには送り手から宛先に届く一文だけを書く。例：風の音が城の門みたいだったぞ。宛先、引用符、伝達依頼、自分で伝えるという約束は付けない。':'')+
         '必ずJSONオブジェクトだけを返す。mode=choicesならtextを省略し、choicesを2件、各16字以内。'+
-        'mode=openingならcontext.sourceKind（meet/story/reflection/relay/ambient/review-reaction）とtaskを優先し、'+
-        '本人の新しい反応とchoicesを2件作る。'+
+        (prompt.closing?'':'mode=openingならcontext.sourceKindとtaskを優先し、本人の新しい反応とchoicesを2件作る。')+
         'mode=replyは新しい第一声ではなく直前の選択への応答。問いには短く答える。相づちや感想なら同意を言い換えず、人物らしい小さな反応で会話を一歩進める。'+
         'NPCのtextは一言から二文、目安45字、上限65字。'+
         (multi?
           '出力はturns:[{speakerSlot:1,text:"..."},{speakerSlot:2,text:"..."}]とchoices。各スロットを一度ずつ、順番は会話に合わせる。'+
-          '名前はcontext.speakersで固定し、初対面では各自が自分の名前を名乗る。'+
+          '名前はcontext.speakersで固定し、初対面のopeningでは各自が自分の名前を名乗る。'+
           '二人目は一人目の言葉に反応する。発話に話者ラベルやかぎ括弧を付けず、各65字以内。子どもへの問いかけは二人目まで待つ。':'')+
         'ここで起きるのは話すことだけ。移動、調査、合流、物の受け渡しは起こらない。よその場所は、昔の記憶や「もし〜なら」の話題に使う。'+
         '第一声にcontext.ambientFocusがあれば、それを会話のきっかけにする。同じ景色でも、何を面白がるかは人物によって変わる。avoidRecentLinesに出た用事や物を繰り返さない。'+
@@ -194,6 +199,7 @@ export function forestGenerationInput(prompt){
           (multi?'各候補のspeakerSlotは話す一人の番号。':'')+
           '問いを返さず、選んだことへの答え・感想・面白い見立てを言い切って終える。新しい約束や調査は要らない。'+
           'たとえば風の話なら、子ども「どんな音？」にNPC「葉っぱがこすれて、くしゃくしゃって鳴るよ。」。子ども「雨みたい」にNPC「ほんとだ。木も雨のまねが上手だね。」。':
+          prompt.context.handoffTo?'伝言ではchoicesを空配列にする。':
           'closing=trueでは選ばれた言葉にその場で応え、新しい質問を出さず、choicesは空配列。')},
         {role:'user',content:JSON.stringify(prompt)}],
       max_completion_tokens:320,temperature:actionWriting?.55:.75,

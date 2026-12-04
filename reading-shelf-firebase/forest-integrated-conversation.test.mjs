@@ -74,6 +74,15 @@ test('story grounding survives both replies; old memories can return after inter
     'ambient slots deliberately do not run another independent story selector');
 });
 
+test('only a displayed story encounter exposes the exact source book, and closing clears it',async()=>{
+  const observed=[];
+  const run=await runForestConversationScenario({...defaults,
+    visits:[{characterId:'kiki'},{characterId:'kiki',display:false},{characterId:'kiki',choices:[0,0]}],
+    onStep:({visit,turn,live})=>observed.push([visit,turn,live.displayedStoryBookId()])});
+  assert.deepEqual(observed,[[0,0,null],[1,0,null],[2,0,book.id],[2,1,book.id],[2,2,book.id]]);
+  assert.ok(run.trace.every(({prompt})=>!JSON.stringify(prompt).includes(book.id)));
+});
+
 test('unseen encounters do not consume first-meet or memory history',async()=>{
   const run=await runForestConversationScenario({...defaults,
     visits:[{characterId:'kiki',display:false},{characterId:'kiki'}]});

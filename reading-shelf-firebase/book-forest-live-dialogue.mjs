@@ -425,6 +425,9 @@ export function createForestLiveDialogueDirector({generate,storage=null,
   }
   return {
     start,select,
+    displayedStoryBookId(){
+      return encounterDisplayed&&scene?.kind==='story'?scene.memory?.bookId||null:null;
+    },
     onDisplayed(result,identity){
       if(encounterDisplayed||result!==openingFrame||scene?.characterId!==identity?.characterId)return;
       encounterDisplayed=true;

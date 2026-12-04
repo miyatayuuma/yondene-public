@@ -76,6 +76,7 @@ main { max-width: 1120px; padding: 0 26px 68px; margin: auto; }
 }
 .tabs button { padding: 10px 17px; }
 .tabs button.active { background: #ddf3e9; color: #1c654e; border-color: #b2dbc6; }
+.forestShelfEntry { min-height:44px;background:#ddf3e9;color:#1c654e;border-color:#b2dbc6; }
 .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 17px 0 22px; }
 input, select, textarea {
   min-width: 0; padding: 11px 13px; color: var(--ink);

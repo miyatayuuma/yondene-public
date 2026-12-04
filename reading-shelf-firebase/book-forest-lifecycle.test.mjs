@@ -104,6 +104,37 @@ test('a scene that finishes loading after exit is disposed and never starts a lo
   assert.equal(world.renderer.disposed,true);assert.equal(callbacks.size,0);
 });
 
+test('story details are optional and a dismissed encounter invalidates a pending book open',async()=>{
+  const env=environment();
+  let api,eligible=true,finishLookUp;
+  const ready=new Promise(resolve=>{
+    mountBookForest({familyId:'story-test',dialogue:{
+      start:()=>({text:'橋で明かりを見たよ。',choices:[],conversationComplete:true}),
+      displayedStoryBookId:()=>'fixture-book'},
+      canOpenStoryBook:id=>eligible&&id==='fixture-book',
+      onOpenStoryBook:(id,current)=>new Promise(done=>{
+        assert.equal(id,'fixture-book');
+        finishLookUp=()=>{assert.equal(current(),false);done(false)};
+      }),
+      debug:{createScene:async()=>fakeWorld(),onReady(value){api=value;resolve()}}});
+  });
+  await ready;
+  api.setView({x:-22,z:17});
+  env.tick(performance.now()+30);
+  const chat=find(env.document.body,'bookForestChat');
+  const button=find(env.document.body,'bookForestStoryBook');
+  chat.click();await Promise.resolve();
+  assert.equal(button.hidden,false);
+  button.click();
+  find(env.document.body,'bookForestDismiss').click();
+  finishLookUp();await Promise.resolve();
+  assert.equal(button.hidden,true);
+  eligible=false;
+  chat.click();await Promise.resolve();
+  assert.equal(button.hidden,true);
+  find(env.document.body,'bookForestClose').click();
+});
+
 test('each twin is separately approachable with the same private sprite and dialogue context',async()=>{
   const env=environment(),events=[];let api;
   const ready=new Promise(resolve=>{

@@ -97,7 +97,8 @@ function yondeneQueueProcess() {
   }
   try {
     const env = yondeneQueueEnvironment_();
-    const pending = yondeneQueuePending_(env.sheet);
+    // Validate the whole queue, but process only the first batch in sheet order.
+    const pending = yondeneQueuePending_(env.sheet).slice(0, YONDENE_QUEUE.maxPendingPerRun);
     // Keep settings changes independent of the regular command queue.
     // When both are empty, avoid fetching OAuth credentials or Firestore data.
     if (pending.length===0 && !yondeneQueueSettingsCommand_(env)) {
@@ -228,8 +229,6 @@ function yondeneQueuePending_(sheet) {
     else if (['APPLIED','ALREADY','CONFLICT','REVIEW'].indexOf(cells[4]) === -1)
       throw new Error('row=' + (index+2) + ' 状態が不正です。');
   });
-  if (queue.length > YONDENE_QUEUE.maxPendingPerRun)
-    throw new Error('一度に処理するPENDINGが多すぎます。10件以下にしてください。');
   return queue;
 }
 
